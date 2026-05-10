@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.DS_Store
+.claude/
+claude-mode-profiles.json
+settings.json
+settings.json.bak-*

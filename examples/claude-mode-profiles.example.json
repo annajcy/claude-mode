@@ -1,0 +1,14 @@
+{
+  "profiles": {
+    "deepseek": {
+      "base_url": "https://api.deepseek.com/anthropic",
+      "auth_token": "your-deepseek-api-key",
+      "model": "deepseek-v4-pro[1m]",
+      "opus_model": "deepseek-v4-pro[1m]",
+      "sonnet_model": "deepseek-v4-pro[1m]",
+      "haiku_model": "deepseek-v4-flash",
+      "subagent_model": "deepseek-v4-flash",
+      "effort": "max"
+    }
+  }
+}
