@@ -10,10 +10,19 @@ backs up settings before each switch.
 ## Install
 
 ```bash
-install -m 700 bin/claude-mode ~/.local/bin/claude-mode
+uv tool install git+https://github.com/annajcy/claude-mode.git
 ```
 
-Make sure `~/.local/bin` is on your `PATH`.
+For local development from a clone:
+
+```bash
+uv sync
+uv run claude-mode --help
+uv tool install -e .
+```
+
+Make sure the uv tool bin directory, usually `~/.local/bin`, is on your
+`PATH`.
 
 ## Usage
 
@@ -81,5 +90,5 @@ private. This repository includes only an example profile file.
 ## Test
 
 ```bash
-python3 tests/test_claude_mode.py
+uv run pytest -q
 ```

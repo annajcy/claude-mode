@@ -8,9 +8,6 @@ import unittest
 from pathlib import Path
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "bin" / "claude-mode"
-
-
 class ClaudeModeTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -65,7 +62,7 @@ class ClaudeModeTests(unittest.TestCase):
         env["CLAUDE_MODE_CLAUDE_BIN"] = str(self.fake_claude)
         env["CLAUDE_MODE_TEST_ARGS"] = str(self.claude_args)
         return subprocess.run(
-            [sys.executable, str(SCRIPT), *args],
+            [sys.executable, "-m", "claude_mode.cli", *args],
             env=env,
             text=True,
             stdout=subprocess.PIPE,
