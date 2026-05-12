@@ -68,6 +68,18 @@ def redact(value: str | None) -> str:
     return f"{value[:4]}...{value[-4:]}"
 
 
+def confirm_clear(force: bool, description: str) -> bool:
+    if force:
+        return True
+    print(f"This will clear: {description}")
+    try:
+        answer = input("Are you sure? (y/N): ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return False
+    return answer in ("y", "yes")
+
+
 def normalize_profile(profile: dict) -> dict[str, str | None]:
     model = profile.get("model")
     small = profile.get("small_model") or profile.get("haiku_model") or profile.get("subagent_model")
@@ -221,6 +233,105 @@ def subprocess_call(command: list[str]) -> int:
         return 127
 
 
+def command_clear_settings(args) -> int:
+    settings = load_json(SETTINGS_PATH, {})
+    env = dict(settings.get("env", {}))
+    api_keys_present = [k for k in API_ENV_KEYS if k in env]
+    if not api_keys_present:
+        print("No API settings to clear.")
+        return 0
+    if not confirm_clear(args.force, f"API settings ({len(api_keys_present)} keys) from settings.json"):
+        print("Cancelled.")
+        return 0
+    for key in api_keys_present:
+        env.pop(key, None)
+    if env:
+        settings["env"] = env
+    else:
+        settings.pop("env", None)
+    write_json(SETTINGS_PATH, settings)
+    print("Cleared API settings from settings.json.")
+    return 0
+
+
+def command_clear_profiles(args) -> int:
+    data = load_json(PROFILES_PATH, {"profiles": {}})
+    profiles = data.get("profiles", {})
+    if not profiles:
+        print("No profiles to clear.")
+        return 0
+    names = ", ".join(sorted(profiles))
+    if not confirm_clear(args.force, f"saved profiles ({names})"):
+        print("Cancelled.")
+        return 0
+    data["profiles"] = {}
+    write_json(PROFILES_PATH, data, stat.S_IRUSR | stat.S_IWUSR)
+    print(f"Cleared {len(profiles)} profile(s).")
+    return 0
+
+
+def command_clear_backups(args) -> int:
+    if not BACKUP_DIR.exists():
+        print("No backups to clear.")
+        return 0
+    backups = sorted(BACKUP_DIR.glob("settings.json.bak-*"))
+    if not backups:
+        print("No backups to clear.")
+        return 0
+    if not confirm_clear(args.force, f"{len(backups)} backup file(s) from {BACKUP_DIR}"):
+        print("Cancelled.")
+        return 0
+    for bak in backups:
+        bak.unlink()
+    print(f"Deleted {len(backups)} backup file(s).")
+    return 0
+
+
+def command_clear_all(args) -> int:
+    settings = load_json(SETTINGS_PATH, {})
+    env = dict(settings.get("env", {}))
+    api_keys_present = [k for k in API_ENV_KEYS if k in env]
+    data = load_json(PROFILES_PATH, {"profiles": {}})
+    profiles = data.get("profiles", {})
+    backups = sorted(BACKUP_DIR.glob("settings.json.bak-*")) if BACKUP_DIR.exists() else []
+
+    parts = []
+    if api_keys_present:
+        parts.append(f"{len(api_keys_present)} API key(s) from settings.json")
+    if profiles:
+        parts.append(f"{len(profiles)} saved profile(s)")
+    if backups:
+        parts.append(f"{len(backups)} backup file(s)")
+
+    if not parts:
+        print("Nothing to clear.")
+        return 0
+
+    if not confirm_clear(args.force, ", ".join(parts)):
+        print("Cancelled.")
+        return 0
+
+    if api_keys_present:
+        for key in api_keys_present:
+            env.pop(key, None)
+        if env:
+            settings["env"] = env
+        else:
+            settings.pop("env", None)
+        write_json(SETTINGS_PATH, settings)
+
+    if profiles:
+        data["profiles"] = {}
+        write_json(PROFILES_PATH, data, stat.S_IRUSR | stat.S_IWUSR)
+
+    if backups:
+        for bak in backups:
+            bak.unlink()
+
+    print("Cleared all claude-mode configuration.")
+    return 0
+
+
 def build_profile_from_args(args) -> dict:
     return {
         "base_url": args.base_url,
@@ -284,6 +395,25 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run.add_argument("claude_args", nargs=argparse.REMAINDER)
     run.set_defaults(func=command_run)
+
+    clear = subparsers.add_parser("clear", help="Clear claude-mode configuration.")
+    clear_subs = clear.add_subparsers(dest="clear_target", required=True)
+
+    clear_all = clear_subs.add_parser("all", help="Clear all claude-mode configuration.")
+    clear_all.add_argument("-f", "--force", action="store_true")
+    clear_all.set_defaults(func=command_clear_all)
+
+    clear_profiles = clear_subs.add_parser("profiles", help="Clear all saved API profiles.")
+    clear_profiles.add_argument("-f", "--force", action="store_true")
+    clear_profiles.set_defaults(func=command_clear_profiles)
+
+    clear_settings = clear_subs.add_parser("settings", help="Remove API keys from settings.json.")
+    clear_settings.add_argument("-f", "--force", action="store_true")
+    clear_settings.set_defaults(func=command_clear_settings)
+
+    clear_backups = clear_subs.add_parser("backups", help="Delete all settings.json backups.")
+    clear_backups.add_argument("-f", "--force", action="store_true")
+    clear_backups.set_defaults(func=command_clear_backups)
 
     return parser
 

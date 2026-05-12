@@ -152,6 +152,58 @@ class ClaudeModeTests(unittest.TestCase):
             ["--permission-mode", "bypassPermissions", "--model", "opus", "hello"],
         )
 
+    def test_clear_settings_removes_api_env_keys(self):
+        self.run_tool("api", "test")
+        settings = json.loads(self.settings.read_text())
+        settings["env"]["KEEP_ME"] = "yes"
+        self.settings.write_text(json.dumps(settings))
+
+        result = self.run_tool("clear", "settings", "-f")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        updated = json.loads(self.settings.read_text())
+        self.assertEqual(updated["env"], {"KEEP_ME": "yes"})
+        self.assertNotIn("ANTHROPIC_BASE_URL", updated["env"])
+
+    def test_clear_profiles_removes_all_profiles(self):
+        result = self.run_tool("clear", "profiles", "-f")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        profiles = json.loads(self.profiles.read_text())
+        self.assertEqual(profiles["profiles"], {})
+
+    def test_clear_backups_deletes_backup_files(self):
+        self.run_tool("api", "test")
+        self.run_tool("sub")
+        self.assertTrue(any(self.backups.iterdir()))
+
+        result = self.run_tool("clear", "backups", "-f")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(any(self.backups.iterdir()))
+
+    def test_clear_all_clears_everything(self):
+        self.run_tool("api", "test")
+        self.run_tool("sub")
+
+        result = self.run_tool("clear", "all", "-f")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        settings = json.loads(self.settings.read_text())
+        self.assertNotIn("ANTHROPIC_BASE_URL", settings.get("env", {}))
+        profiles = json.loads(self.profiles.read_text())
+        self.assertEqual(profiles["profiles"], {})
+        self.assertFalse(any(self.backups.iterdir()))
+
+    def test_clear_noop_when_empty(self):
+        self.profiles.write_text(json.dumps({"profiles": {}}))
+        self.settings.write_text(json.dumps({"env": {"KEEP_ME": "yes"}}))
+
+        result = self.run_tool("clear", "all", "-f")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Nothing to clear.", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
