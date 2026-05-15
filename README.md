@@ -78,6 +78,27 @@ claude-mode run -p "hello"
 claude-mode run --continue
 ```
 
+### Per-session mode (run two terminals at once)
+
+`--profile NAME` and `--sub` switch the mode for **this session only**, with
+zero writes to `~/.claude/settings.json`. The two flags are mutually
+exclusive. Isolation works by pointing `CLAUDE_CONFIG_DIR` at a temporary
+directory whose `settings.json` carries this session's mode and that
+symlinks back into the real `~/.claude/` for agents, skills, plugins,
+projects, etc. The temp directory is removed when Claude exits.
+
+```bash
+# Terminal A — API session (e.g. GLM)
+claude-mode run --profile glm
+
+# Terminal B — subscription session, simultaneously
+claude-mode run --sub
+```
+
+Global mode switching (`claude-mode api` / `claude-mode subscription`) is
+unaffected and remains the way to set the default for sessions that don't
+pass these flags.
+
 ## Files
 
 `~/.claude/settings.json` is the active Claude Code settings file.

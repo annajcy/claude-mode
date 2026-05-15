@@ -60,6 +60,21 @@ def build_parser() -> argparse.ArgumentParser:
     run = subparsers.add_parser(
         "run",
         help="Start Claude Code with bypassPermissions enabled.",
+        description=(
+            "Start Claude Code with bypassPermissions enabled. "
+            "Use --profile or --sub to switch mode for this session only, "
+            "without modifying ~/.claude/settings.json."
+        ),
+    )
+    run_mode = run.add_mutually_exclusive_group()
+    run_mode.add_argument(
+        "--profile",
+        help="Apply this API profile for this session only (ephemeral, no global change).",
+    )
+    run_mode.add_argument(
+        "--sub",
+        action="store_true",
+        help="Force subscription mode for this session only (ephemeral, no global change).",
     )
     run.add_argument("claude_args", nargs=argparse.REMAINDER)
     run.set_defaults(func=command_run)
@@ -83,4 +98,31 @@ def build_parser() -> argparse.ArgumentParser:
     clear_backups.add_argument("-f", "--force", action="store_true")
     clear_backups.set_defaults(func=command_clear_backups)
 
+    return parser
+
+
+def build_run_parser() -> argparse.ArgumentParser:
+    """Standalone parser for the `run` subcommand.
+
+    Used by cli.py to dispatch `claude-mode run ...` while still letting
+    unrecognized flags (e.g. `--resume`) pass through to claude.
+    """
+    parser = argparse.ArgumentParser(
+        prog="claude-mode run",
+        description=(
+            "Start Claude Code with bypassPermissions enabled. "
+            "Use --profile or --sub to switch mode for this session only, "
+            "without modifying ~/.claude/settings.json."
+        ),
+    )
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--profile",
+        help="Apply this API profile for this session only (ephemeral, no global change).",
+    )
+    group.add_argument(
+        "--sub",
+        action="store_true",
+        help="Force subscription mode for this session only (ephemeral, no global change).",
+    )
     return parser

@@ -29,7 +29,14 @@ class ClaudeModeTests(unittest.TestCase):
         self.fake_claude.write_text(
             "#!/usr/bin/env python3\n"
             "import json, os, sys\n"
-            "open(os.environ['CLAUDE_MODE_TEST_ARGS'], 'w').write(json.dumps(sys.argv[1:]))\n"
+            "out = {'args': sys.argv[1:], 'CLAUDE_CONFIG_DIR': os.environ.get('CLAUDE_CONFIG_DIR')}\n"
+            "cdir = os.environ.get('CLAUDE_CONFIG_DIR')\n"
+            "if cdir and os.path.isdir(cdir):\n"
+            "    out['config_dir_listing'] = sorted(os.listdir(cdir))\n"
+            "    sp = os.path.join(cdir, 'settings.json')\n"
+            "    if os.path.isfile(sp):\n"
+            "        out['config_dir_settings'] = json.load(open(sp))\n"
+            "open(os.environ['CLAUDE_MODE_TEST_ARGS'], 'w').write(json.dumps(out))\n"
         )
         self.fake_claude.chmod(0o700)
         self.profiles.write_text(
@@ -146,11 +153,77 @@ class ClaudeModeTests(unittest.TestCase):
         result = self.run_tool("run", "--model", "opus", "hello")
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        args = json.loads(self.claude_args.read_text())
+        captured = json.loads(self.claude_args.read_text())
         self.assertEqual(
-            args,
+            captured["args"],
             ["--permission-mode", "bypassPermissions", "--model", "opus", "hello"],
         )
+        self.assertIsNone(captured["CLAUDE_CONFIG_DIR"])
+
+    def test_run_with_profile_injects_isolated_config_dir_without_touching_settings(self):
+        original = self.settings.read_text()
+
+        result = self.run_tool("run", "--profile", "test")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        captured = json.loads(self.claude_args.read_text())
+        self.assertIsNotNone(captured["CLAUDE_CONFIG_DIR"])
+        self.assertIn("settings.json", captured["config_dir_listing"])
+        env = captured["config_dir_settings"]["env"]
+        self.assertEqual(env["ANTHROPIC_BASE_URL"], "https://api.example.test/anthropic")
+        self.assertEqual(env["ANTHROPIC_AUTH_TOKEN"], "token-test-secret-value")
+        self.assertEqual(env["ANTHROPIC_MODEL"], "model-main")
+        self.assertEqual(captured["config_dir_settings"]["effortLevel"], "max")
+        # User's real settings.json must be untouched and no backup created.
+        self.assertEqual(self.settings.read_text(), original)
+        self.assertFalse(self.backups.exists() and any(self.backups.iterdir()))
+        # Tempdir must be cleaned up after the run.
+        self.assertFalse(Path(captured["CLAUDE_CONFIG_DIR"]).exists())
+
+    def test_run_with_sub_strips_api_env_in_isolated_dir(self):
+        # Pre-populate user settings with API env to prove --sub isolates it.
+        self.settings.write_text(
+            json.dumps(
+                {
+                    "model": "opus",
+                    "effortLevel": "max",
+                    "env": {
+                        "ANTHROPIC_BASE_URL": "https://leaked.example/",
+                        "ANTHROPIC_AUTH_TOKEN": "leaked-token",
+                        "KEEP_ME": "yes",
+                    },
+                }
+            )
+        )
+        original = self.settings.read_text()
+
+        result = self.run_tool("run", "--sub")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        captured = json.loads(self.claude_args.read_text())
+        self.assertIsNotNone(captured["CLAUDE_CONFIG_DIR"])
+        ephemeral = captured["config_dir_settings"]
+        self.assertEqual(ephemeral["effortLevel"], "high")
+        self.assertNotIn("ANTHROPIC_BASE_URL", ephemeral.get("env", {}))
+        self.assertNotIn("ANTHROPIC_AUTH_TOKEN", ephemeral.get("env", {}))
+        self.assertEqual(ephemeral.get("env", {}).get("KEEP_ME"), "yes")
+        # User's real settings.json untouched.
+        self.assertEqual(self.settings.read_text(), original)
+
+    def test_run_with_unknown_profile_errors_with_available_list(self):
+        result = self.run_tool("run", "--profile", "does-not-exist")
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Unknown API profile: does-not-exist", result.stderr)
+        self.assertIn("test", result.stderr)
+        # Fake claude should not have been invoked.
+        self.assertFalse(self.claude_args.exists())
+
+    def test_run_profile_and_sub_are_mutually_exclusive(self):
+        result = self.run_tool("run", "--profile", "test", "--sub")
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not allowed with argument", result.stderr.lower() + result.stdout.lower())
 
     def test_clear_settings_removes_api_env_keys(self):
         self.run_tool("api", "test")
